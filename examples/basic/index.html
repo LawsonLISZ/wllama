@@ -1,195 +1,1897 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>wllama.cpp demo</title>
-
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>本地大语言模型对话</title>
+  <script src="./coi-serviceworker.js"></script>
   <style>
+:root {
+  --bg: #ffffff;
+  --card: #f9fafb;
+  --border: #e5e7eb;
+  --sidebar-bg: #f3f4f6;
+  --sidebar-hover: #e5e7eb;
+  --sidebar-active: #111827;
+  --primary: #111827;
+  --primary-hover: #374151;
+  --user-bg: #111827;
+  --user-text: #ffffff;
+  --ai-bg: #f3f4f6;
+  --ai-text: #111827;
+}
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
     body {
-      background-color: rgb(55, 55, 55);
-      color: rgb(222, 222, 222);
-      font-family: 'Courier New', Courier, monospace;
-      padding: 1em;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: #0f172a;
+      height: 100vh;
+      height: 100dvh;
+      width: 100vw;
+      display: flex;
+      overflow: hidden;
     }
 
-    #output_cmpl {
-      border: 1px solid #aaa;
-      border-radius: 5px;
-      padding: 0.7em;
+    aside#sidebar {
+      width: 260px;
+      height: 100%;
+      background: var(--sidebar-bg);
+      color: #1e293b;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: width 0.2s ease, transform 0.25s ease;
+      overflow: hidden;
+      border-right: 1px solid var(--border);
+    }
+    aside#sidebar.collapsed {
+      width: 0 !important;
+      border-right: none;
+    }
+    .sidebar-resizer {
+      width: 5px;
+      background: transparent;
+      cursor: col-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+      z-index: 10;
+    }
+    .sidebar-resizer:hover,
+    .sidebar-resizer.resizing {
+      background: var(--primary);
+    }
+    aside#sidebar.collapsed + .sidebar-resizer {
+      display: none;
+    }
+    .sidebar-overlay {
+      display: none;
+    }
+    .toggle-sidebar-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: #334155;
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 1rem;
+      cursor: pointer;
+      line-height: 1.2;
+      flex-shrink: 0;
+    }
+    .toggle-sidebar-btn:hover {
+      background: var(--bg);
+    }
+
+    .sidebar-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    #new-chat-btn {
+      width: 100%;
+      padding: 10px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    #new-chat-btn:hover { background: var(--primary-hover); }
+    #history-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .history-item {
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #334155;
+    }
+    .history-item:hover { background: var(--sidebar-hover); color: #0f172a; }
+    .history-item.active { background: var(--sidebar-active); color: #fff; }
+    .history-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      margin-right: 8px;
+    }
+    .item-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .export-btn, .rename-btn, .del-btn {
+      background: none;
+      border: none;
+      color: #94a3b8;
+      font-size: 0.85rem;
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    .export-btn:hover { color: #10b981; }
+    .rename-btn:hover { color: #3b82f6; }
+    .del-btn:hover { color: #ef4444; }
+    .export-btn:disabled, .rename-btn:disabled, .del-btn:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+    .export-menu {
+      position: fixed;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      z-index: 2000;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .export-menu button {
+      background: none;
+      border: none;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      color: #1e293b;
+      text-align: left;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .export-menu button:hover { background: var(--sidebar-bg); }
+    .edit-title-input {
+      flex: 1;
+      min-width: 0;
+      margin-right: 8px;
+      padding: 2px 6px;
+      font-size: 0.85rem;
+      color: #ffffff;
+      background: #0f172a;
+      border: 1px solid #60a5fa;
+      border-radius: 4px;
+      outline: none;
+    }
+    .main-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .title-area {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .title-area h1 { font-size: 1.05rem; font-weight: 600; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+    .badge.multi { background: #dcfce7; color: #166534; }
+    .badge.single { background: #fef9c3; color: #854d0e; }
+    .model-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .settings-btn {
+      background: #ffffff;
+      color: var(--primary);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s;
+    }
+    .settings-btn:hover { background: var(--sidebar-bg); }
+    .file-btn {
+      background: var(--primary);
+      color: #fff;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.15s;
+    }
+    .file-btn:hover { background: var(--primary-hover); }
+    .file-btn.disabled {
+      opacity: 0.55;
+      pointer-events: none;
+      cursor: not-allowed;
+    }
+    input[type="file"] { display: none; }
+    #status {
+      font-size: 0.85rem;
+      color: #475569;
+      word-break: break-all;
+    }
+    #chat-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .bubble-row { display: flex; width: 100%; }
+    .bubble-row.user { justify-content: flex-end; }
+    .bubble-row.assistant { justify-content: flex-start; }
+    .bubble {
+      max-width: 85%;
+      padding: 12px 16px;
+      border-radius: 14px;
+      line-height: 1.6;
+      font-size: 0.95rem;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+    .bubble-row.user .bubble {
+      background: var(--user-bg);
+      color: var(--user-text);
+      border-bottom-right-radius: 4px;
+      white-space: pre-wrap;
+    }
+    .bubble-row.assistant .bubble {
+      background: var(--ai-bg);
+      color: var(--ai-text);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+    details.think-box {
+      background: rgba(15, 23, 42, 0.045);
+      border-left: 3px solid #94a3b8;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      font-size: 0.86rem;
+      color: #475569;
+    }
+    details.think-box:last-child { margin-bottom: 0; }
+    details.think-box summary {
+      cursor: pointer;
+      font-weight: 500;
+      color: #64748b;
+      user-select: none;
+      outline: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    details.think-box summary::after {
+      content: '▸';
+      font-size: 0.75rem;
+      transition: transform 0.2s;
+    }
+    details.think-box[open] summary::after { transform: rotate(90deg); }
+    details.think-box .think-content {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed #cbd5e1;
+      white-space: pre-wrap;
+      line-height: 1.55;
+      color: #64748b;
+    }
+
+    .msg-stats {
+      margin-top: 10px;
+      padding-top: 6px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.45);
+      font-size: 0.75rem;
+      color: #64748b;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+    .msg-stats span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .bubble-row.assistant .bubble p { margin: 0 0 0.6em 0; }
+    .bubble-row.assistant .bubble p:last-child { margin-bottom: 0; }
+    .bubble-row.assistant .bubble h1,
+    .bubble-row.assistant .bubble h2,
+    .bubble-row.assistant .bubble h3 {
+      margin: 0.8em 0 0.4em 0;
+      line-height: 1.3;
+    }
+    .bubble-row.assistant .bubble h1:first-child,
+    .bubble-row.assistant .bubble h2:first-child,
+    .bubble-row.assistant .bubble h3:first-child { margin-top: 0; }
+    .bubble-row.assistant .bubble ul,
+    .bubble-row.assistant .bubble ol {
+      margin: 0.4em 0 0.6em 1.4em;
+    }
+    .code-block-wrap {
+      margin: 0.6em 0;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    .code-block-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 12px;
+      background: #0f172a;
+      color: #94a3b8;
+      font-size: 0.75rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      user-select: none;
+    }
+    .copy-code-btn {
+      background: transparent;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-size: 0.72rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .copy-code-btn:hover { background: #334155; color: #fff; }
+    .bubble-row.assistant .bubble pre {
+      background: #1e293b;
+      color: #f8fafc;
+      padding: 10px 12px;
+      margin: 0;
+      overflow-x: auto;
+      font-size: 0.88rem;
+    }
+
+    .bubble-row.assistant .bubble code {
+      background: rgba(15, 23, 42, 0.08);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+    }
+    .bubble-row.assistant .bubble pre code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+    }
+    .bubble-row.assistant .bubble blockquote {
+      border-left: 3px solid #94a3b8;
+      padding-left: 10px;
+      color: #475569;
+      margin: 0.5em 0;
+    }
+    .bubble-row.assistant .bubble blockquote p { margin: 0 0 0.35em 0; }
+    .bubble-row.assistant .bubble blockquote p:last-child { margin-bottom: 0; }
+    .bubble-row.assistant .bubble a {
+      color: var(--primary);
+      text-decoration: underline;
+    }
+    .empty-hint {
+      text-align: center;
+      color: #64748b;
+      margin-top: 12vh;
+      padding: 0 12px;
+      font-size: 0.95rem;
+      line-height: 1.8;
+    }
+    footer {
+      position: relative;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      padding: 12px 20px;
+      padding-bottom: calc(12px + env(safe-area-inset-bottom));
+      flex-shrink: 0;
+    }
+    .input-resizer {
+      position: absolute;
+      top: -4px;
+      left: 0;
+      right: 0;
+      height: 8px;
+      cursor: ns-resize;
+      z-index: 10;
+      touch-action: none;
+      transition: background 0.15s;
+    }
+    .input-resizer:hover,
+    .input-resizer.resizing { background: var(--primary); }
+    .input-wrap {
+      width: 100%;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    #prompt-input {
+      flex: 1;
+      resize: none;
+      min-height: 92px;
+      height: 92px;
+      max-height: 55vh;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 16px;
+      line-height: 1.5;
+      outline: none;
+      overflow-y: auto;
+    }
+    #prompt-input:focus { border-color: var(--primary); }
+    .think-toggle-btn {
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      background: #f1f5f9;
+      color: #64748b;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      user-select: none;
+      transition: all 0.15s ease;
+    }
+    .think-toggle-btn.active {
+      background: #dcfce7;
+      border-color: #86efac;
+      color: #166534;
+    }
+    .think-toggle-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .action-btn {
+      height: 44px;
+      padding: 0 18px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #send-btn { background: var(--primary); color: #fff; }
+    #send-btn:disabled { background: #94a3b8; cursor: not-allowed; }
+    #send-btn.stopping { background: #dc2626; }
+    #send-btn.stopping:hover { background: #b91c1c; }
+    .settings-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      z-index: 1001;
+    }
+    .settings-overlay.open { display: block; }
+    .settings-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 330px;
+      max-width: 88vw;
+      background: var(--bg);
+      border-left: 1px solid var(--border);
+      box-shadow: -4px 0 20px rgba(0, 0, 0, 0.12);
+      z-index: 1002;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.25s ease;
+    }
+    .settings-drawer.open { transform: translateX(0); }
+    .settings-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+    }
+    .settings-header h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--primary);
+    }
+    .close-settings-btn {
+      background: none;
+      border: none;
+      font-size: 1.2rem;
+      color: #64748b;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+    .close-settings-btn:hover { color: var(--primary); }
+    .settings-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .param-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .param-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #1e293b;
+    }
+    .param-val-badge {
+      font-variant-numeric: tabular-nums;
+      background: var(--sidebar-bg);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      color: var(--primary);
+    }
+
+    .param-desc {
+      font-size: 0.75rem;
+      color: #64748b;
+      line-height: 1.4;
+    }
+    .param-group input[type="range"] {
+      width: 100%;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .param-group input[type="number"],
+    .param-group textarea {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-family: inherit;
+      outline: none;
+    }
+    .param-group input[type="number"]:focus,
+    .param-group textarea:focus { border-color: var(--primary); }
+    .settings-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--card);
+      display: flex;
+      gap: 10px;
+    }
+    .reset-btn {
+      width: 100%;
+      padding: 8px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.875rem;
+      cursor: pointer;
+      color: #334155;
+    }
+    .reset-btn:hover { background: var(--sidebar-bg); }
+    @media (max-width: 768px) {
+      aside#sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 260px !important;
+        max-width: 80vw;
+        height: 100dvh;
+        z-index: 1000;
+        transform: translateX(0);
+        box-shadow: 4px 0 16px rgba(0, 0, 0, 0.25);
+      }
+      aside#sidebar.collapsed {
+        width: 260px !important;
+        transform: translateX(-100%);
+        box-shadow: none;
+      }
+      .sidebar-resizer { display: none !important; }
+      .sidebar-overlay {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.45);
+        z-index: 999;
+        opacity: 1;
+        transition: opacity 0.25s ease;
+      }
+      aside#sidebar.collapsed ~ .sidebar-overlay {
+        opacity: 0;
+        pointer-events: none;
+      }
+      header { padding: 10px 14px; gap: 8px; }
+      .title-area h1 { font-size: 0.98rem; }
+      #chat-container { padding: 14px; gap: 12px; }
+      .bubble { max-width: 90%; padding: 10px 14px; font-size: 0.92rem; }
+      footer { padding: 10px 14px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+      #prompt-input { min-height: 48px; height: 48px; padding: 10px 12px; }
+      .think-toggle-btn { padding: 0 10px; font-size: 0.82rem; }
+      .action-btn { padding: 0 14px; }
     }
   </style>
 </head>
+
 <body>
+  <aside id="sidebar">
+    <div class="sidebar-header">
+      <button id="new-chat-btn">+ 新建对话</button>
+    </div>
+    <div id="history-list"></div>
+  </aside>
+  <div id="sidebar-resizer" class="sidebar-resizer" title="拖拽调节侧边栏宽度"></div>
+  <div id="sidebar-overlay" class="sidebar-overlay"></div>
 
-  <h2>Completions</h2>
-  <button id="btn_start_cmpl">Load test model</button> Test model: <span id="cmpl_model"></span><br/>
-  <label for="btn_pick_file">Or, pick a local gguf file(s):</label>
-  <input type="file" id="btn_pick_file" name="btn_pick_file" accept=".gguf" multiple><br><br>
-  Prompt: <input id="input_prompt" value="Once upon a time," /><br/>
-  Number of tokens: <input id="input_n_predict" value="50" type="number" /><br/>
-  <button id="btn_run_cmpl">Run completions</button>
-  <br/>
-  <br/>
-  Completion: <br/>
-  <div id="output_cmpl"></div>
+  <div class="main-wrapper">
+    <header>
+      <div class="title-area">
+        <button id="toggle-sidebar-btn" class="toggle-sidebar-btn" title="收起/展开侧边栏">☰</button>
+        <h1>本地大语言模型对话</h1>
+        <span id="thread-badge" class="badge single">检测线程模式...</span>
+      </div>
+      <div class="model-controls">
+        <button type="button" id="open-settings-btn" class="settings-btn">参数设置</button>
+        <label id="file-btn-label" class="file-btn">
+          加载本地大语言模型
+          <input type="file" id="model-input" accept=".gguf" multiple />
+        </label>
+        <span id="status">未加载模型</span>
+      </div>
+    </header>
 
-  <br/>
-  --------------------<br/>
-  <br/>
+    <main id="chat-container"></main>
 
-  <h2>Embeddings</h2>
-  <button id="btn_start_embd">Load model</button> Model: <span id="embd_model"></span><br/>
-  Text A: <input id="input_a" value="What is the weather like?" /><br/>
-  Text B: <input id="input_b" value="Will it rain tomorrow?" /><br/>
-  <button id="btn_run_embd">Calculate embeddings and cosine distance</button><br/>
-  <br/>
-  Cosine distance = <span id="output_embd"></span>
+    <footer>
+      <div id="input-resizer" class="input-resizer" title="上下拖拽调节输入框高度"></div>
+      <div class="input-wrap">
+        <textarea id="prompt-input" placeholder="请先加载本地模型..." disabled></textarea>
+        <button type="button" id="think-toggle-btn" class="think-toggle-btn active" title="切换是否输出深度思考过程（支持思考模型）" disabled>思考:开</button>
+        <button id="send-btn" class="action-btn" disabled>发送</button>
+      </div>
+    </footer>
+  </div>
+
+  <div id="settings-overlay" class="settings-overlay"></div>
+  <aside id="settings-drawer" class="settings-drawer">
+    <div class="settings-header">
+      <h2>模型生成参数配置</h2>
+      <button type="button" id="close-settings-btn" class="close-settings-btn" title="关闭">✕</button>
+    </div>
+    <div class="settings-body">
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-sys-prompt">系统提示词 (System Prompt)</label>
+        </div>
+        <textarea id="param-sys-prompt" rows="2" placeholder="例如：你是一个严谨的技术助手..."></textarea>
+      </div>
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-temp">Temperature (温度)</label>
+          <span id="val-temp" class="param-val-badge">0.70</span>
+        </div>
+        <input type="range" id="param-temp" min="0" max="2" step="0.05" value="0.7" />
+        <div class="param-desc">控制输出随机性。越低越严谨确定，越高越有创造力。</div>
+      </div>
+
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-top-p">Top-P (核采样)</label>
+          <span id="val-top-p" class="param-val-badge">0.95</span>
+        </div>
+        <input type="range" id="param-top-p" min="0.05" max="1" step="0.05" value="0.95" />
+        <div class="param-desc">从累计概率达到 P 的候选词中采样，通常与 Temperature 二选一微调。</div>
+      </div>
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-top-k">Top-K</label>
+          <span id="val-top-k" class="param-val-badge">40</span>
+        </div>
+        <input type="range" id="param-top-k" min="1" max="100" step="1" value="40" />
+        <div class="param-desc">每步仅从概率最高的前 K 个词中选择，设为 1 即贪婪解码。</div>
+      </div>
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-repeat">Repeat Penalty (重复惩罚)</label>
+          <span id="val-repeat" class="param-val-badge">1.10</span>
+        </div>
+        <input type="range" id="param-repeat" min="1.0" max="1.5" step="0.02" value="1.1" />
+        <div class="param-desc">抑制模型重复输出相同的词句，1.0 表示不惩罚。</div>
+      </div>
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-max-tokens">最大输出长度 (Max Tokens)</label>
+        </div>
+        <input type="number" id="param-max-tokens" min="64" max="32768" step="64" value="2048" />
+        <div class="param-desc">单次回复允许生成的最大 Token 数量（含深度思考过程）。</div>
+      </div>
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-max-input">最大输入长度 (估算 Tokens)</label>
+        </div>
+        <input type="number" id="param-max-input" min="256" max="32768" step="128" value="3072" />
+        <div class="param-desc">发送历史消息时的最大 Token 上限，超出时会自动裁剪最早的对话记录。</div>
+      </div>
+      <div class="param-group">
+        <div class="param-label-row">
+          <label for="param-n-ctx">上下文窗口 (n_ctx)</label>
+        </div>
+        <input type="number" id="param-n-ctx" min="512" max="32768" step="512" value="4096" />
+        <div class="param-desc">模型总记忆容量（输入+输出总和）。<strong>修改后需重新加载模型生效</strong>。</div>
+      </div>
+    </div>
+    <div class="settings-footer">
+      <button type="button" id="reset-settings-btn" class="reset-btn">恢复默认参数</button>
+    </div>
+  </aside>
 
   <script type="module">
-    import { Wllama } from '../../esm/index.js';
+    import { Wllama } from './esm/index.js';
 
-    const CONFIG_PATHS = {
-      default: '../../esm/wasm/wllama.wasm',
-    };
-    const CMPL_MODEL = 'https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories15M-q4_0.gguf';
-    const CMPL_MODEL_SIZE = '19MB';
-    const EMBD_MODEL = 'https://huggingface.co/ggml-org/models/resolve/main/bert-bge-small/ggml-model-f16.gguf';
-    const EMBD_MODEL_SIZE = '67MB';
-
-    async function main() {
-      setCmplDisable(true);
-      setEmbdDisable(true);
-      const getName = (url) => url.match(/\/resolve\/main(.*)/)[1];
-      elemCmplModel.textContent = `${getName(CMPL_MODEL)}, size: ${CMPL_MODEL_SIZE}`;
-      elemEmbdModel.textContent = `${getName(EMBD_MODEL)}, size: ${EMBD_MODEL_SIZE}`;
-      elemBtnStartCmpl.onclick = async () => {
-        elemBtnStartCmpl.disabled = true;
-        elemBtnPickFile.disabled = true;
-        await startCompletions(CMPL_MODEL);
-      };
-      elemBtnPickFile.onchange = async (event) => {
-        const { files } = event.target;
-        if (files.length === 0) return;
-        elemBtnStartCmpl.disabled = true;
-        elemBtnPickFile.disabled = true;
-        await startCompletions(null, files);
-      };
-      elemBtnStartEmbd.onclick = async () => {
-        elemBtnStartEmbd.disabled = true;
-        await startEmbeddings(EMBD_MODEL);
-      };
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
     }
 
-    /////////////////////////////////////////////////////////////////////
-    // completions
-
-    async function startCompletions(modelUrl, files) {
-      const wllama = new Wllama(CONFIG_PATHS);
-      // await wllama.cacheManager.clear();
-
-      // note: this is optional
-      if (window.location.href.match(/localhost|127\.0\.0\.1/)) {
-        wllama.setCompat({
-          wasm: '../../compat/wasm/wllama.wasm',
-        });
-      } else {
-        wllama.setCompat('default');
-      }
-
-      if (files) {
-        await wllama.loadModel(files);
-      } else {
-        await wllama.loadModelFromUrl(modelUrl);
-      }
-      setCmplDisable(false);
-
-      elemBtnCompletions.onclick = async () => {
-        setCmplDisable(true);
-        elemOutputCmpl.textContent = '';
-        try {
-          await wllama.createCompletion({
-            prompt: elemInput.value,
-            max_tokens: parseInt(elemNPredict.value),
-            temperature: 0.5,
-            top_k: 40,
-            top_p: 0.9,
-            stream: true,
-            onData: (chunk) => {
-              const txt = chunk.choices[0].text;
-              elemOutputCmpl.textContent += txt;
-            },
-          });
-        } catch (ex) {
-          console.error(ex);
-          console.error(ex.stack);
-          alert('Error: ' + ex.message);
+    function renderMarkdown(text) {
+      if (!text) return '';
+      const uid = Math.random().toString(36).slice(2, 8);
+      const thinkToken = (i) => `@@THINK_${uid}_${i}@@`;
+      const codeToken = (i) => `@@CODE_${uid}_${i}@@`;
+      const inlineToken = (i) => `@@INLINE_${uid}_${i}@@`;
+    
+      // 1. 先提取代码块，避免代码内的 <think> 或 Markdown 符号被误解析
+      const codeBlocks = [];
+      let str = text.replace(/```(\w*)\r?\n?([\s\S]*?)(?:```|$)/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        const langLabel = escapeHtml(lang || 'code');
+        codeBlocks.push(
+          `<div class="code-block-wrap"><div class="code-block-header"><span>${langLabel}</span><button type="button" class="copy-code-btn">复制</button></div><pre><code>${escapeHtml(code)}</code></pre></div>`
+        );
+        return `\n${codeToken(idx)}\n`;
+      });
+    
+      // 2. 清理末尾未闭合的半截 <think> 标签，再提取深度思考块
+      str = str.replace(/<\/?t(?:h(?:i(?:n(?:k)?)?)?)?$/i, '');
+      const thinkBlocks = [];
+      str = str.replace(/<think>([\s\S]*?)(?:<\/think>|$)/gi, (match, thinkText) => {
+        const isClosed = /<\/think>$/i.test(match);
+        const trimmed = thinkText.trim();
+        if (isClosed && !trimmed) return '';
+        const idx = thinkBlocks.length;
+        const statusLabel = isClosed ? '已完成深度思考' : '正在深度思考...';
+        const openAttr = isClosed ? '' : ' open';
+        thinkBlocks.push(
+          `<details class="think-box"${openAttr}><summary>${statusLabel}</summary><div class="think-content">${escapeHtml(trimmed || '思考中...')}</div></details>`
+        );
+        return `\n${thinkToken(idx)}\n`;
+      });
+    
+      // 3. 转义剩余 HTML 并提取行内代码
+      str = escapeHtml(str);
+      const inlineCodes = [];
+      str = str.replace(/`([^`\n]+)`/g, (_, code) => {
+        const idx = inlineCodes.length;
+        inlineCodes.push(`<code>${code}</code>`);
+        return inlineToken(idx);
+      });
+    
+      const lines = str.split('\n');
+      const out = [];
+      let listType = null;
+      let inBlockquote = false;
+      let inTable = false;
+    
+      const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = null; } };
+      const closeBlockquote = () => { if (inBlockquote) { out.push('</blockquote>'); inBlockquote = false; } };
+      const closeTable = () => { if (inTable) { out.push('</tbody></table></div>'); inTable = false; } };
+    
+      const formatInline = (line) => {
+        return line
+          .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+          .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+          .replace(/(?<!\*)\*(?!\*|\s)(.+?)(?<!\*|\s)\*(?!\*)/g, '<em>$1</em>')
+          .replace(/~~(.+?)~~/g, '<del>$1</del>')
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      };
+    
+      const tbRegex = new RegExp(`^@@THINK_${uid}_(\\d+)@@$`);
+      const cbRegex = new RegExp(`^@@CODE_${uid}_(\\d+)@@$`);
+    
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmedLine = line.trim();
+    
+        const tbMatch = trimmedLine.match(tbRegex);
+        if (tbMatch) {
+          closeList(); closeBlockquote(); closeTable();
+          out.push(thinkBlocks[Number(tbMatch[1])]);
+          continue;
         }
-        setCmplDisable(false);
-      };
+        const cbMatch = trimmedLine.match(cbRegex);
+        if (cbMatch) {
+          closeList(); closeBlockquote(); closeTable();
+          out.push(codeBlocks[Number(cbMatch[1])]);
+          continue;
+        }
+    
+        // 表格解析（检测 | col1 | col2 | 格式）
+        if (trimmedLine.startsWith('|') && trimmedLine.endsWith('|')) {
+          closeList(); closeBlockquote();
+          const cells = trimmedLine.slice(1, -1).split('|').map(c => c.trim());
+          if (!inTable) {
+            const nextLine = (lines[i + 1] || '').trim();
+            if (/^\|[\s:-]+\|/.test(nextLine)) {
+              out.push('<div style="overflow-x:auto;margin:0.6em 0;"><table style="border-collapse:collapse;width:100%;font-size:0.88rem;"><thead><tr>');
+              cells.forEach(c => out.push(`<th style="border:1px solid #cbd5e1;padding:6px 10px;background:#e2e8f0;text-align:left;">${formatInline(c)}</th>`));
+              out.push('</tr></thead><tbody>');
+              inTable = true;
+              i++; // 跳过分隔行 |---|---|
+              continue;
+            }
+          } else {
+            out.push('<tr>');
+            cells.forEach(c => out.push(`<td style="border:1px solid #cbd5e1;padding:6px 10px;">${formatInline(c)}</td>`));
+            out.push('</tr>');
+            continue;
+          }
+        } else {
+          closeTable();
+        }
+    
+        const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+        if (headingMatch) {
+          closeList(); closeBlockquote();
+          const level = headingMatch[1].length;
+          out.push(`<h${level}>${formatInline(headingMatch[2])}</h${level}>`);
+          continue;
+        }
+        const quoteMatch = line.match(/^&gt;\s?(.*)$/);
+        if (quoteMatch) {
+          closeList();
+          if (!inBlockquote) { out.push('<blockquote>'); inBlockquote = true; }
+          out.push(`<p>${formatInline(quoteMatch[1])}</p>`);
+          continue;
+        } else {
+          closeBlockquote();
+        }
+        const ulMatch = line.match(/^\s*[-*]\s+(.+)$/);
+        if (ulMatch) {
+          if (listType !== 'ul') { closeList(); out.push('<ul>'); listType = 'ul'; }
+          out.push(`<li>${formatInline(ulMatch[1])}</li>`);
+          continue;
+        }
+        const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+        if (olMatch) {
+          if (listType !== 'ol') { closeList(); out.push('<ol>'); listType = 'ol'; }
+          out.push(`<li>${formatInline(olMatch[1])}</li>`);
+          continue;
+        }
+        if (/^---+$/.test(trimmedLine)) {
+          closeList();
+          out.push('<hr style="border:none;border-top:1px solid #cbd5e1;margin:8px 0;">');
+          continue;
+        }
+        if (trimmedLine === '') { closeList(); continue; }
+        closeList();
+        out.push(`<p>${formatInline(line)}</p>`);
+      }
+      closeList();
+      closeBlockquote();
+      closeTable();
+    
+      let html = out.join('');
+      html = html.replace(new RegExp(`@@THINK_${uid}_(\\d+)@@`, 'g'), (_, idx) => thinkBlocks[Number(idx)]);
+      html = html.replace(new RegExp(`@@CODE_${uid}_(\\d+)@@`, 'g'), (_, idx) => codeBlocks[Number(idx)]);
+      html = html.replace(new RegExp(`@@INLINE_${uid}_(\\d+)@@`, 'g'), (_, idx) => inlineCodes[Number(idx)]);
+      return html;
     }
 
-    /////////////////////////////////////////////////////////////////////
-    // embeddings
+    const isMultiThread = window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+    const badge = document.getElementById('thread-badge');
+    const cpuCores = navigator.hardwareConcurrency || 4;
+    if (isMultiThread) {
+      badge.textContent = '多线程模式';
+      badge.className = 'badge multi';
+    } else {
+      badge.textContent = '单线程模式';
+      badge.className = 'badge single';
+    }
 
-    async function startEmbeddings(modelUrl) {
-      const wllama1 = new Wllama(CONFIG_PATHS);
-      await wllama1.loadModelFromUrl(modelUrl, {
-        // IMPORTANT: do not forget to set embeddings to true. If not set, "createEmbedding" will crash the app
-        embeddings: true,
-        pooling_type: 'LLAMA_POOLING_TYPE_MEAN', // depend on the model, you will need to change this
+    const WASM_CONFIG = {
+      'default': './esm/wllama.wasm',
+      'multi-thread': './esm/wllama.wasm',
+      'single-thread/wllama.wasm': './esm/wllama.wasm',
+      'multi-thread/wllama.wasm': './esm/wllama.wasm',
+    };
+
+    let wllama = new Wllama(WASM_CONFIG);
+    let isModelLoaded = false;
+    let isLoadingModel = false;
+    let isGenerating = false;
+    let abortController = null;
+    let currentModelName = '';
+    let enableThinking = true;
+    let loadedNCtx = 0;
+
+    function safeSetStorage(key, value) {
+      try {
+        localStorage.setItem(key, value);
+        return true;
+      } catch (e) {
+        console.warn('localStorage 存储失败:', e);
+        return false;
+      }
+    }
+
+    const IDB_NAME = 'wllama_offline_db_v2';
+    const IDB_STORE = 'sessions_by_id';
+    const LEGACY_IDB_NAME = 'wllama_offline_db';
+
+    let dbInstancePromise = null;
+    
+    function getSessionsDB() {
+      if (!dbInstancePromise) {
+        dbInstancePromise = new Promise((resolve, reject) => {
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => {
+            const db = req.result;
+            db.onversionchange = () => { db.close(); dbInstancePromise = null; };
+            resolve(db);
+          };
+          req.onerror = () => {
+            dbInstancePromise = null;
+            reject(req.error);
+          };
+        });
+      }
+      return dbInstancePromise;
+    }
+    
+    async function saveSingleSessionToDB(sessionObj) {
+      try {
+        const db = await getSessionsDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put({ ...sessionObj, updatedAt: Date.now() });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {
+        console.warn('单条会话写入失败:', e);
+      }
+    }
+    
+    async function deleteSingleSessionFromDB(id) {
+      try {
+        const db = await getSessionsDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {
+        console.warn('单条会话删除失败:', e);
+      }
+    }
+    
+    async function loadAllSessionsFromDB() {
+      try {
+        const db = await getSessionsDB();
+        const list = await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+        if (list.length > 0) {
+          return list.sort((a, b) => (b.updatedAt || Number(b.id)) - (a.updatedAt || Number(a.id)));
+        }
+        return await migrateLegacyDB();
+      } catch (e) {
+        console.warn('IndexedDB 读取失败:', e);
+        return [];
+      }
+    }
+
+    async function migrateLegacyDB() {
+      return new Promise((resolve) => {
+        const req = indexedDB.open(LEGACY_IDB_NAME, 1);
+        req.onerror = () => resolve([]);
+        req.onsuccess = async () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('sessions_store')) {
+            db.close(); resolve([]); return;
+          }
+          const tx = db.transaction('sessions_store', 'readonly');
+          const getReq = tx.objectStore('sessions_store').get('all_sessions');
+          getReq.onsuccess = async () => {
+            const oldData = getReq.result;
+            db.close();
+            if (Array.isArray(oldData) && oldData.length > 0) {
+              for (const s of oldData) await saveSingleSessionToDB(s);
+              indexedDB.deleteDatabase(LEGACY_IDB_NAME);
+              resolve(oldData);
+            } else {
+              resolve([]);
+            }
+          };
+          getReq.onerror = () => { db.close(); resolve([]); };
+        };
+      });
+    }
+
+    const PARAMS_STORAGE_KEY = 'wllama_generation_params';
+    const DEFAULT_PARAMS = {
+      systemPrompt: '',
+      temperature: 0.7,
+      top_p: 0.95,
+      top_k: 40,
+      repeat_penalty: 1.1,
+      max_tokens: 2048,
+      max_input_tokens: 3072,
+      n_ctx: 4096
+    };
+
+    let savedParamsObj = {};
+    try {
+      savedParamsObj = JSON.parse(localStorage.getItem(PARAMS_STORAGE_KEY) || '{}');
+    } catch (e) { savedParamsObj = {}; }
+    let genParams = { ...DEFAULT_PARAMS, ...savedParamsObj };
+    const settingsDrawer = document.getElementById('settings-drawer');
+    const settingsOverlay = document.getElementById('settings-overlay');
+    const openSettingsBtn = document.getElementById('open-settings-btn');
+    const closeSettingsBtn = document.getElementById('close-settings-btn');
+    const resetSettingsBtn = document.getElementById('reset-settings-btn');
+
+    const elSysPrompt = document.getElementById('param-sys-prompt');
+    const elTemp = document.getElementById('param-temp');
+    const elTopP = document.getElementById('param-top-p');
+    const elTopK = document.getElementById('param-top-k');
+    const elRepeat = document.getElementById('param-repeat');
+    const elMaxTokens = document.getElementById('param-max-tokens');
+    const elMaxInput = document.getElementById('param-max-input');
+    const elNCtx = document.getElementById('param-n-ctx');
+
+    function syncParamsToUI() {
+      elSysPrompt.value = genParams.systemPrompt;
+      elTemp.value = genParams.temperature;
+      document.getElementById('val-temp').textContent = Number(genParams.temperature).toFixed(2);
+      elTopP.value = genParams.top_p;
+      document.getElementById('val-top-p').textContent = Number(genParams.top_p).toFixed(2);
+      elTopK.value = genParams.top_k;
+      document.getElementById('val-top-k').textContent = genParams.top_k;
+      elRepeat.value = genParams.repeat_penalty;
+      document.getElementById('val-repeat').textContent = Number(genParams.repeat_penalty).toFixed(2);
+      elMaxTokens.value = genParams.max_tokens;
+      elMaxInput.value = genParams.max_input_tokens;
+      elNCtx.value = genParams.n_ctx;
+    }
+
+    function saveParams() {
+      const nCtxVal = Math.max(512, parseInt(elNCtx.value, 10) || 4096);
+      const maxAllowedInput = Math.max(128, nCtxVal - 512);
+      const rawMaxInput = Math.max(128, parseInt(elMaxInput.value, 10) || 3072);
+
+      genParams = {
+        systemPrompt: elSysPrompt.value,
+        temperature: parseFloat(elTemp.value),
+        top_p: parseFloat(elTopP.value),
+        top_k: parseInt(elTopK.value, 10),
+        repeat_penalty: parseFloat(elRepeat.value),
+        max_tokens: Math.max(64, parseInt(elMaxTokens.value, 10) || 2048),
+        max_input_tokens: Math.min(rawMaxInput, maxAllowedInput),
+        n_ctx: nCtxVal
+      };
+      safeSetStorage(PARAMS_STORAGE_KEY, JSON.stringify(genParams));
+      syncParamsToUI();
+
+      if (isModelLoaded && loadedNCtx !== genParams.n_ctx) {
+        statusEl.innerHTML = `<span style="color:#d97706;font-weight:500;">上下文已改为 ${genParams.n_ctx}，请重新选择模型文件以生效</span>`;
+      } else if (isModelLoaded && currentModelName) {
+        statusEl.textContent = `已加载: ${currentModelName} (上下文: ${loadedNCtx})`;
+      }
+    }
+
+    [elSysPrompt, elTemp, elTopP, elTopK, elRepeat].forEach(el => {
+      el.addEventListener('input', saveParams);
+    });
+    [elMaxTokens, elMaxInput, elNCtx].forEach(el => {
+      el.addEventListener('change', saveParams);
+    });
+    resetSettingsBtn.addEventListener('click', () => {
+      genParams = { ...DEFAULT_PARAMS };
+      safeSetStorage(PARAMS_STORAGE_KEY, JSON.stringify(genParams));
+      syncParamsToUI();
+
+      if (isModelLoaded && loadedNCtx !== genParams.n_ctx) {
+        statusEl.innerHTML = `<span style="color:#d97706;font-weight:500;">上下文已改为 ${genParams.n_ctx}，请重新选择模型文件以生效</span>`;
+      } else if (isModelLoaded && currentModelName) {
+        statusEl.textContent = `已加载: ${currentModelName} (上下文: ${loadedNCtx})`;
+      }
+    });
+    openSettingsBtn.addEventListener('click', () => {
+      settingsDrawer.classList.add('open');
+      settingsOverlay.classList.add('open');
+    });
+    const closeSettings = () => {
+      settingsDrawer.classList.remove('open');
+      settingsOverlay.classList.remove('open');
+    };
+    closeSettingsBtn.addEventListener('click', closeSettings);
+    settingsOverlay.addEventListener('click', closeSettings);
+    syncParamsToUI();
+    const modelInput = document.getElementById('model-input');
+    const fileBtnLabel = document.getElementById('file-btn-label');
+    const statusEl = document.getElementById('status');
+    const chatContainer = document.getElementById('chat-container');
+    const promptInput = document.getElementById('prompt-input');
+    const sendBtn = document.getElementById('send-btn');
+    const thinkToggleBtn = document.getElementById('think-toggle-btn');
+    const historyListEl = document.getElementById('history-list');
+    const newChatBtn = document.getElementById('new-chat-btn');
+    const sidebarEl = document.getElementById('sidebar');
+    const toggleSidebarBtn = document.getElementById('toggle-sidebar-btn');
+    const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+    // 代码块一键复制事件委托
+    chatContainer.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.copy-code-btn');
+      if (!btn) return;
+      const codeEl = btn.closest('.code-block-wrap')?.querySelector('code');
+      if (!codeEl) return;
+      try {
+        await navigator.clipboard.writeText(codeEl.textContent);
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = '复制'; }, 1500);
+      } catch (err) {
+        btn.textContent = '失败';
+        setTimeout(() => { btn.textContent = '复制'; }, 1500);
+      }
+    });
+
+    thinkToggleBtn.addEventListener('click', () => {
+      enableThinking = !enableThinking;
+      thinkToggleBtn.classList.toggle('active', enableThinking);
+      thinkToggleBtn.textContent = enableThinking ? '思考:开' : '思考:关';
+    });
+
+    const isMobileView = () => window.innerWidth <= 768;
+    if (isMobileView()) sidebarEl.classList.add('collapsed');
+
+    let sessions = [];
+    let currentSessionId = null;
+
+    function createSession() {
+      if (isGenerating || isLoadingModel) return;
+      const newSess = {
+        id: Date.now().toString(),
+        title: '新对话',
+        messages: [],
+        updatedAt: Date.now()
+      };
+      sessions.unshift(newSess);
+      currentSessionId = newSess.id;
+      saveSingleSessionToDB(newSess);
+      renderSidebar();
+      renderMessages();
+      if (isMobileView()) sidebarEl.classList.add('collapsed');
+    }
+
+    function deleteSession(id, e) {
+      e.stopPropagation();
+      if (isGenerating || isLoadingModel) return;
+      sessions = sessions.filter(s => s.id !== id);
+      if (currentSessionId === id) {
+        currentSessionId = sessions.length > 0 ? sessions[0].id : null;
+      }
+      deleteSingleSessionFromDB(id);
+      renderSidebar();
+      renderMessages();
+    }
+
+    function exportSession(sess, e) {
+      e.stopPropagation();
+      if (isGenerating || isLoadingModel) return;
+      if (!sess.messages || sess.messages.length === 0) {
+        alert('当前对话为空，暂无内容可导出。');
+        return;
+      }
+    
+      document.querySelectorAll('.export-menu').forEach(el => el.remove());
+    
+      const menu = document.createElement('div');
+      menu.className = 'export-menu';
+      const rect = e.currentTarget.getBoundingClientRect();
+      menu.style.top = `${rect.bottom + 4}px`;
+      menu.style.left = `${Math.max(8, rect.left - 70)}px`;
+    
+      const doDownload = (format) => {
+        menu.remove();
+        const safeTitle = (sess.title || '对话记录').replace(/[\\/:*?"<>|]/g, '_');
+        let content = '';
+        let mimeType = '';
+        let ext = '';
+    
+        if (format === 'json') {
+          content = JSON.stringify(sess, null, 2);
+          mimeType = 'application/json;charset=utf-8';
+          ext = 'json';
+        } else {
+          const lines = [`对话标题：${sess.title}`, `导出时间：${new Date().toLocaleString()}`, '----------------------------------------', ''];
+          sess.messages.forEach(m => {
+            const roleName = m.role === 'user' ? '【用户】' : '【LLM】';
+            let msgBlock = `${roleName}\n${m.content}`;
+            if (m.stats) {
+              msgBlock += `\n[统计: 首字 ${m.stats.ttft}s | 速度 ${m.stats.tps} tok/s | 输出 ${m.stats.tokens} tokens | 总耗时 ${m.stats.totalTime}s]`;
+            }
+            lines.push(msgBlock + '\n');
+          });
+          content = lines.join('\n');
+          mimeType = 'text/plain;charset=utf-8';
+          ext = 'txt';
+        }
+    
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeTitle}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
+    
+      const btnTxt = document.createElement('button');
+      btnTxt.textContent = '导出为 .txt 文本';
+      btnTxt.onclick = (ev) => { ev.stopPropagation(); doDownload('txt'); };
+    
+      const btnJson = document.createElement('button');
+      btnJson.textContent = '导出为 .json 数据';
+      btnJson.onclick = (ev) => { ev.stopPropagation(); doDownload('json'); };
+    
+      menu.appendChild(btnTxt);
+      menu.appendChild(btnJson);
+      document.body.appendChild(menu);
+    
+      const closeMenu = () => {
+        menu.remove();
+        document.removeEventListener('click', closeMenu);
+      };
+      setTimeout(() => document.addEventListener('click', closeMenu), 0);
+    }
+
+    function renderSidebar() {
+      historyListEl.innerHTML = '';
+      sessions.forEach(sess => {
+        const item = document.createElement('div');
+        item.className = `history-item ${sess.id === currentSessionId ? 'active' : ''}`;
+        item.onclick = () => {
+          if (isGenerating || isLoadingModel) return;
+          currentSessionId = sess.id;
+          renderSidebar();
+          renderMessages();
+          if (isMobileView()) sidebarEl.classList.add('collapsed');
+        };
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'history-title';
+        titleSpan.textContent = sess.title;
+
+        const startEdit = (e) => {
+          e.stopPropagation();
+          if (isGenerating || isLoadingModel) return;
+          if (item.querySelector('.edit-title-input')) return;
+
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.className = 'edit-title-input';
+          input.value = sess.title;
+
+          let isDone = false;
+          const finishEdit = (save) => {
+            if (isDone) return;
+            isDone = true;
+            if (save) {
+              const newTitle = input.value.trim();
+              if (newTitle) {
+                sess.title = newTitle;
+                saveSingleSessionToDB(sess);
+              }
+            }
+            renderSidebar();
+          };
+
+          input.onclick = (ev) => ev.stopPropagation();
+          input.onkeydown = (ev) => {
+            if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); finishEdit(true); }
+            else if (ev.key === 'Escape') { finishEdit(false); }
+          };
+          input.onblur = () => finishEdit(true);
+
+          item.replaceChild(input, titleSpan);
+          input.focus();
+          input.select();
+        };
+
+        const actionsDiv = document.createElement('div');
+        actionsDiv.className = 'item-actions';
+
+        const exportBtn = document.createElement('button');
+        exportBtn.className = 'export-btn';
+        exportBtn.textContent = '⤓';
+        exportBtn.title = '导出对话 (.txt / .json)';
+        exportBtn.onclick = (e) => exportSession(sess, e);
+
+        const renameBtn = document.createElement('button');
+        renameBtn.className = 'rename-btn';
+        renameBtn.textContent = '✎';
+        renameBtn.title = '重命名对话';
+        renameBtn.onclick = startEdit;
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'del-btn';
+        delBtn.textContent = '✕';
+        delBtn.title = '删除会话';
+        delBtn.onclick = (e) => deleteSession(sess.id, e);
+
+        actionsDiv.appendChild(renameBtn);
+        actionsDiv.appendChild(exportBtn);
+        const lockActions = isGenerating || isLoadingModel;
+        exportBtn.disabled = lockActions;
+        renameBtn.disabled = lockActions;
+        delBtn.disabled = lockActions;
+        actionsDiv.appendChild(delBtn);
+
+        item.appendChild(titleSpan);
+        item.appendChild(actionsDiv);
+        historyListEl.appendChild(item);
+      });
+    }
+
+    function formatStatsHtml(stats) {
+      if (!stats) return '';
+      return `
+        <div class="msg-stats">
+          <span title="首字输出延迟 (Time To First Token)">首字: ${stats.ttft}s</span>
+          <span title="纯生成阶段吞吐速度">速度: ${stats.tps} tok/s</span>
+          <span title="输出 Token 总数">输出: ${stats.tokens} tokens</span>
+          <span title="总耗时">耗时: ${stats.totalTime}s</span>
+        </div>
+      `;
+    }
+
+    function appendBubble(role, text = '', stats = null) {
+      const hint = chatContainer.querySelector('.empty-hint');
+      if (hint) hint.remove();
+      const row = document.createElement('div');
+      row.className = `bubble-row ${role}`;
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      if (role === 'assistant' && text) {
+        bubble.innerHTML = renderMarkdown(text) + formatStatsHtml(stats);
+      } else {
+        bubble.textContent = text;
+      }
+      row.appendChild(bubble);
+      chatContainer.appendChild(row);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+      return bubble;
+    }
+
+    function renderMessages() {
+      chatContainer.innerHTML = '';
+      const currentSess = sessions.find(s => s.id === currentSessionId);
+      if (!currentSess || currentSess.messages.length === 0) {
+        const hintDiv = document.createElement('div');
+        hintDiv.className = 'empty-hint';
+        hintDiv.innerHTML = `${
+          isModelLoaded
+            ? '模型已加载，输入问题开始对话吧！'
+            : '请先点击上方 <strong>「加载本地大语言模型」</strong> 导入设备中的模型文件。'
+        }<br/>所有对话记录均保存在本地浏览器 IndexedDB 中，刷新或断网不会丢失。`;
+        chatContainer.appendChild(hintDiv);
+        return;
+      }
+      currentSess.messages.forEach(msg => appendBubble(msg.role, msg.content, msg.stats || null));
+    }
+
+    (async () => {
+      sessions = await loadAllSessionsFromDB();
+      currentSessionId = sessions.length > 0 ? sessions[0].id : null;
+      if (!currentSessionId) createSession();
+      else { renderSidebar(); renderMessages(); }
+    })();
+
+    newChatBtn.addEventListener('click', () => {
+      if (isGenerating || isLoadingModel) return;
+      createSession();
+    });
+
+    modelInput.addEventListener('change', async (e) => {
+      if (isLoadingModel || isGenerating) return;
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
+
+      // 清理侧边栏可能处于激活状态的重命名输入框
+      const activeEditInput = historyListEl.querySelector('.edit-title-input');
+      if (activeEditInput) activeEditInput.blur();
+
+      isLoadingModel = true;
+      modelInput.disabled = true;
+      fileBtnLabel.classList.add('disabled');
+      newChatBtn.disabled = true;
+      renderSidebar();
+
+      currentModelName = files[0].name.toLowerCase();
+      statusEl.textContent = `正在加载 ${files[0].name} (0%) ...`;
+      promptInput.disabled = true;
+      promptInput.placeholder = '模型加载中，请稍候...';
+      sendBtn.disabled = true;
+      thinkToggleBtn.disabled = true;
+
+      try {
+        if (isModelLoaded) {
+          await wllama.exit();
+          wllama = new Wllama(WASM_CONFIG);
+          isModelLoaded = false;
+        }
+
+        const nThreads = isMultiThread ? Math.max(1, cpuCores - 1) : 1;
+        await wllama.loadModel(files, {
+          n_ctx: genParams.n_ctx,
+          n_threads: nThreads,
+          progressCallback: ({ loaded, total }) => {
+            if (total > 0) {
+              const pct = Math.min(100, Math.round((loaded / total) * 100));
+              statusEl.textContent = `正在加载 ${files[0].name} (${pct}%) ...`;
+            }
+          }
+        });
+
+        loadedNCtx = genParams.n_ctx;
+        isModelLoaded = true;
+        statusEl.textContent = `已加载: ${files[0].name} (上下文: ${loadedNCtx})`;
+        promptInput.disabled = false;
+        promptInput.placeholder = '输入消息...';
+        sendBtn.disabled = false;
+
+        thinkToggleBtn.disabled = false;
+        thinkToggleBtn.classList.toggle('active', enableThinking);
+        thinkToggleBtn.textContent = enableThinking ? '思考:开' : '思考:关';
+
+        renderMessages();
+        promptInput.focus();
+      } catch (err) {
+        console.error(err);
+        isModelLoaded = false;
+        statusEl.textContent = `加载失败: ${err.message}`;
+        promptInput.placeholder = '请先加载本地模型...';
+        thinkToggleBtn.disabled = true;
+        thinkToggleBtn.classList.add('active');
+        thinkToggleBtn.textContent = '思考:开';
+        renderMessages();
+      } finally {
+        isLoadingModel = false;
+        modelInput.disabled = false;
+        fileBtnLabel.classList.remove('disabled');
+        newChatBtn.disabled = false;
+        renderSidebar();
+        e.target.value = '';
+      }
+    });
+
+    async function handleSend() {
+      const text = promptInput.value.trim();
+      if (!text || isGenerating || isLoadingModel || !isModelLoaded) return;
+
+      const TEMPLATE_OVERHEAD_PER_MSG = 10;
+      const getExactTokens = async (msgText) => {
+        if (!msgText) return 0;
+        try {
+          const tokens = await wllama.tokenize(msgText);
+          return tokens.length + TEMPLATE_OVERHEAD_PER_MSG;
+        } catch (e) {
+          return Math.ceil(msgText.length * 1.5) + TEMPLATE_OVERHEAD_PER_MSG;
+        }
+      };
+
+      const activeNCtx = loadedNCtx || genParams.n_ctx;
+      const reservedOutputTokens = Math.min(genParams.max_tokens, Math.floor(activeNCtx * 0.5));
+      const hardMaxInput = Math.max(256, activeNCtx - reservedOutputTokens);
+      const effectiveMaxInput = Math.min(genParams.max_input_tokens, hardMaxInput);
+
+      const sysContent = genParams.systemPrompt.trim();
+      const sysTokens = sysContent ? await getExactTokens(sysContent) : 0;
+      const currentPromptTokens = await getExactTokens(text);
+
+      if (sysTokens + currentPromptTokens + 32 > activeNCtx) {
+        alert(`输入内容过长（约 ${sysTokens + currentPromptTokens} Tokens），已超出当前上下文窗口上限（${activeNCtx} Tokens）。请精简文本或调大参数设置中的 n_ctx 后重新加载模型。`);
+        return;
+      }
+
+      if (!currentSessionId) createSession();
+      const currentSess = sessions.find(s => s.id === currentSessionId);
+
+      if (currentSess.messages.length === 0) {
+        currentSess.title = text.slice(0, 18) + (text.length > 18 ? '...' : '');
+        renderSidebar();
+      }
+
+      isGenerating = true;
+      abortController = new AbortController();
+ 
+      modelInput.disabled = true;
+      fileBtnLabel.classList.add('disabled');
+      newChatBtn.disabled = true;
+      renderSidebar();
+      
+      promptInput.value = '';
+      promptInput.style.height = '';
+      manualResized = false;
+
+      sendBtn.textContent = '停止';
+      sendBtn.classList.add('stopping');
+      sendBtn.disabled = false;
+
+      appendBubble('user', text);
+      currentSess.messages.push({ role: 'user', content: text });
+      saveSingleSessionToDB(currentSess);
+
+      const aiBubble = appendBubble('assistant', '思考中...');
+      let fullReply = '';
+
+      const rawMessages = currentSess.messages.map((m) => {
+        if (m.role === 'assistant') {
+          let cleanContent = m.content
+            .replace(/<think>[\s\S]*?<\/think>\s*/gi, '')
+            .replace(/<think>[\s\S]*$/gi, '')
+            .trim();
+          return { role: 'assistant', content: cleanContent || '[思考过程已省略]' };
+        }
+        return { role: m.role, content: m.content };
       });
 
-      // optionally, you can switch between embeddings and generation mode whenever you want:
-      // await wllama.setOptions({ embeddings: false });
+      const apiMessages = [];
+      let usedInputTokens = 16;
 
-      setEmbdDisable(false);
+      if (sysContent) {
+        apiMessages.push({ role: 'system', content: sysContent });
+        usedInputTokens += sysTokens;
+      }
 
-      elemBtnEmbeddings.onclick = async () => {
-        setEmbdDisable(true);
-        let embdA = await wllama1.createEmbedding({ input: elemInputA.value });
-        console.log({embdA});
-        embdA = embdA.data[0].embedding; // OAI-compat response
-        let embdB = await wllama1.createEmbedding({ input: elemInputB.value });
-        console.log({embdB});
-        embdB = embdB.data[0].embedding; // OAI-compat response
-        // since embeddings are normalized, we don't need to calculate norm
-        const dotProd = embdA.reduce((acc, _, i) => acc + embdA[i]*embdB[i], 0);
-        elemOutputEmbd.textContent = dotProd;
-        setEmbdDisable(false);
+      const keptHistory = [];
+      for (let i = rawMessages.length - 1; i >= 0; i--) {
+        const msgTokens = await getExactTokens(rawMessages[i].content);
+        if (i === rawMessages.length - 1 || usedInputTokens + msgTokens <= effectiveMaxInput) {
+          keptHistory.unshift(rawMessages[i]);
+          usedInputTokens += msgTokens;
+        } else {
+          break;
+        }
+      }
+      apiMessages.push(...keptHistory);
+      const allowedPredictTokens = Math.max(64, Math.min(genParams.max_tokens, activeNCtx - usedInputTokens - 16));
+      const startTime = performance.now();
+      let firstTokenTime = null;
+      let thinkingText = '';
+      let answerText = '';
+      let rawStreamText = '';
+      let rafId = null;
+
+      const cancelPendingRender = () => {
+        if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
       };
+
+      const buildFullReply = (isStopped = false) => {
+        let reply = '';
+        if (thinkingText) {
+          reply = `<think>\n${thinkingText}${answerText ? '\n</think>\n' + answerText : ''}`;
+        } else {
+          reply = answerText;
+        }
+        if (isStopped) {
+          const openThinkCount = (reply.match(/<think>/gi) || []).length;
+          const closeThinkCount = (reply.match(/<\/think>/gi) || []).length;
+          if (openThinkCount > closeThinkCount) {
+            reply += '\n</think>\n\n*(已手动停止思考)*';
+          } else if (reply) {
+            reply += '\n\n*(已手动停止生成)*';
+          } else {
+            reply = '*(已手动停止生成)*';
+          }
+        }
+        return reply;
+      };
+
+      const scheduleRender = () => {
+        if (rafId !== null) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (!isGenerating) return;
+          aiBubble.innerHTML = renderMarkdown(fullReply);
+          chatContainer.scrollTop = chatContainer.scrollHeight;
+        });
+      };
+
+      const buildStats = async (endTime) => {
+        const rawGeneratedText = rawStreamText || (thinkingText + answerText);
+        let outputTokens = 0;
+        try {
+          if (rawGeneratedText) {
+            const tokenIds = await wllama.tokenize(rawGeneratedText);
+            outputTokens = tokenIds.length;
+          }
+        } catch (e) {
+          outputTokens = Math.ceil(rawGeneratedText.length * 1.2);
+        }
+
+        const totalSec = (endTime - startTime) / 1000;
+        const ttftSec = firstTokenTime ? (firstTokenTime - startTime) / 1000 : totalSec;
+        const genSec = firstTokenTime ? Math.max(0.001, (endTime - firstTokenTime) / 1000) : totalSec;
+        const tps = outputTokens > 0 ? (outputTokens / genSec) : 0;
+
+        return {
+          ttft: ttftSec.toFixed(2),
+          totalTime: totalSec.toFixed(2),
+          tokens: outputTokens,
+          tps: tps.toFixed(1)
+        };
+      };
+
+      try {
+        const stream = await wllama.createChatCompletion({
+          messages: apiMessages,
+          nPredict: allowedPredictTokens,
+          sampling: {
+            temp: genParams.temperature,
+            top_p: genParams.top_p,
+            top_k: genParams.top_k,
+            penalty_repeat: genParams.repeat_penalty,
+          },
+          chat_template_kwargs: {
+            enable_thinking: enableThinking,
+            thinking: enableThinking,
+          },
+          stream: true,
+          abortSignal: abortController.signal,
+          signal: abortController.signal,
+        });
+
+        aiBubble.textContent = '';
+
+        for await (const chunk of stream) {
+          if (abortController.signal.aborted) break;
+
+          const deltaObj = chunk.choices[0]?.delta || {};
+          const rDelta = deltaObj.reasoning_content || deltaObj.reasoning || '';
+          const cDelta = deltaObj.content || '';
+
+          if ((rDelta || cDelta) && firstTokenTime === null) {
+            firstTokenTime = performance.now();
+          }
+          if (rDelta) {
+            thinkingText += rDelta;
+            rawStreamText += rDelta;
+          }
+          if (cDelta) {
+            answerText += cDelta;
+            rawStreamText += cDelta;
+          }
+
+          fullReply = buildFullReply(false);
+          scheduleRender();
+        }
+
+        cancelPendingRender();
+        const endTime = performance.now();
+        const isStopped = abortController.signal.aborted;
+        fullReply = buildFullReply(isStopped);
+
+        if (fullReply) {
+          const statsObj = rawStreamText ? await buildStats(endTime) : null;
+          aiBubble.innerHTML = renderMarkdown(fullReply) + formatStatsHtml(statsObj);
+          chatContainer.scrollTop = chatContainer.scrollHeight;
+
+          currentSess.messages.push({
+            role: 'assistant',
+            content: fullReply,
+            stats: statsObj
+          });
+          saveSingleSessionToDB(currentSess);
+        }
+      } catch (err) {
+        cancelPendingRender();
+        const endTime = performance.now();
+        if (err.name === 'AbortError' || abortController?.signal.aborted) {
+          fullReply = buildFullReply(true);
+          const statsObj = rawStreamText ? await buildStats(endTime) : null;
+          aiBubble.innerHTML = renderMarkdown(fullReply) + formatStatsHtml(statsObj);
+          chatContainer.scrollTop = chatContainer.scrollHeight;
+          currentSess.messages.push({ role: 'assistant', content: fullReply, stats: statsObj });
+          saveSingleSessionToDB(currentSess);
+        } else {
+          aiBubble.textContent = `生成出错: ${err.message}`;
+        }
+      } finally {
+        cancelPendingRender();
+        isGenerating = false;
+        abortController = null;
+
+        modelInput.disabled = false;
+        fileBtnLabel.classList.remove('disabled');
+        newChatBtn.disabled = false;
+        renderSidebar();
+
+        sendBtn.textContent = '发送';
+        sendBtn.classList.remove('stopping');
+        sendBtn.disabled = false;
+        promptInput.focus();
+      }
     }
 
-    /////////////////////////////////////////////////////////////////////
+    sendBtn.addEventListener('click', () => {
+      if (isGenerating && abortController) abortController.abort();
+      else handleSend();
+    });
 
-    // DOM elements: completions
-    const elemCmplModel = document.getElementById('cmpl_model');
-    const elemBtnStartCmpl = document.getElementById('btn_start_cmpl');
-    const elemBtnPickFile = document.getElementById('btn_pick_file');
-    const elemInput = document.getElementById('input_prompt');
-    const elemNPredict = document.getElementById('input_n_predict');
-    const elemBtnCompletions = document.getElementById('btn_run_cmpl');
-    const elemOutputCmpl = document.getElementById('output_cmpl');
-    // DOM elements: embeddings
-    const elemEmbdModel = document.getElementById('embd_model');
-    const elemBtnStartEmbd = document.getElementById('btn_start_embd');
-    const elemInputA = document.getElementById('input_a');
-    const elemInputB = document.getElementById('input_b');
-    const elemBtnEmbeddings = document.getElementById('btn_run_embd');
-    const elemOutputEmbd = document.getElementById('output_embd');
-    // utils
-    const setCmplDisable = (disabled) => {
-      elemInput.disabled = disabled;
-      elemNPredict.disabled = disabled;
-      elemBtnCompletions.disabled = disabled;
+    let manualResized = false;
+    const inputResizerEl = document.getElementById('input-resizer');
+    let isInputResizing = false;
+    let startY = 0;
+    let startHeight = 92;
+
+    const startInputResize = (clientY) => {
+      isInputResizing = true;
+      startY = clientY;
+      startHeight = promptInput.offsetHeight;
+      inputResizerEl.classList.add('resizing');
+      document.body.style.cursor = 'ns-resize';
+      document.body.style.userSelect = 'none';
     };
-    const setEmbdDisable = (disabled) => {
-      elemInputA.disabled = disabled;
-      elemInputB.disabled = disabled;
-      elemBtnEmbeddings.disabled = disabled;
+    const moveInputResize = (clientY) => {
+      if (!isInputResizing) return;
+      const deltaY = startY - clientY;
+      const maxH = Math.floor(window.innerHeight * 0.55);
+      const minH = isMobileView() ? 48 : 92;
+      const newHeight = Math.min(Math.max(startHeight + deltaY, minH), maxH);
+      promptInput.style.height = newHeight + 'px';
+      manualResized = true;
+    };
+    const endInputResize = () => {
+      if (!isInputResizing) return;
+      isInputResizing = false;
+      inputResizerEl.classList.remove('resizing');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
     };
 
-    main();
+    inputResizerEl.addEventListener('mousedown', (e) => startInputResize(e.clientY));
+    document.addEventListener('mousemove', (e) => moveInputResize(e.clientY));
+    document.addEventListener('mouseup', endInputResize);
+
+    inputResizerEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) startInputResize(e.touches[0].clientY);
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (isInputResizing && e.touches.length > 0) moveInputResize(e.touches[0].clientY);
+    }, { passive: true });
+    document.addEventListener('touchend', endInputResize);
+
+    promptInput.addEventListener('input', () => {
+      if (manualResized) return;
+      promptInput.style.height = '';
+      const maxH = Math.floor(window.innerHeight * 0.55);
+      promptInput.style.height = Math.min(promptInput.scrollHeight, maxH) + 'px';
+    });
+
+    promptInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+
+    toggleSidebarBtn.addEventListener('click', () => sidebarEl.classList.toggle('collapsed'));
+    sidebarOverlay.addEventListener('click', () => sidebarEl.classList.add('collapsed'));
+
+    const resizerEl = document.getElementById('sidebar-resizer');
+    const savedWidth = localStorage.getItem('wllama_sidebar_width');
+    if (savedWidth && !isMobileView()) sidebarEl.style.width = savedWidth + 'px';
+
+    let isResizing = false;
+    resizerEl.addEventListener('mousedown', () => {
+      if (isMobileView()) return;
+      isResizing = true;
+      resizerEl.classList.add('resizing');
+      sidebarEl.style.transition = 'none';
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!isResizing) return;
+      const newWidth = Math.min(Math.max(e.clientX, 160), 520);
+      sidebarEl.style.width = newWidth + 'px';
+    });
+    document.addEventListener('mouseup', () => {
+      if (!isResizing) return;
+      isResizing = false;
+      resizerEl.classList.remove('resizing');
+      sidebarEl.style.transition = '';
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      safeSetStorage('wllama_sidebar_width', parseInt(sidebarEl.style.width, 10));
+    });
   </script>
 </body>
 </html>
